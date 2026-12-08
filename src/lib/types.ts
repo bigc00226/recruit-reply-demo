@@ -4,7 +4,8 @@ export type Category = "interview" | "question" | "undecided" | "decline" | "com
 /** 分類ごとの扱い：自動送信／担当者が承認してから送信／担当者に回す（自動送信しない） */
 export type RuleAction = "auto" | "approve" | "human";
 
-export type Channel = "media" | "mail" | "sms";
+/** 連絡の経路：RDS（リクルートダイレクトスカウトのメッセージ）・メール・SMS */
+export type Channel = "rds" | "mail" | "sms";
 
 export type StaffId = "yamamoto" | "sasaki" | "nakamura";
 
@@ -61,6 +62,8 @@ export type Applicant = {
   followStep?: number; // 何回目の追客まで進んだか（0 = 初回のみ）
   followNext?: string; // 次の追客の予定時刻
   waitUntil?: string; // 時期待ちリスト：担当者に知らせる時期
+  /** 同一人物の特定に使う連絡先（どの経路から返信が来ても、この1人の履歴にまとめる） */
+  contact?: { email?: string; phone?: string; rdsId?: string };
   messages: Message[];
   isTrial?: boolean; // 「返信を試す」で作った体験用の応募者
 };

@@ -17,12 +17,13 @@ import {
   UserRound,
   Zap,
 } from "lucide-react";
-import { CATEGORY, RULE_LABEL, SAMPLE_REPLIES, STAFF } from "@/lib/data";
+import { CATEGORY, CHANNEL_HOW, CHANNEL_LABEL, RULE_LABEL, SAMPLE_REPLIES, STAFF } from "@/lib/data";
 import { createTrialApplicant, processReply, type Outcome, type Step } from "@/lib/engine";
 import { commit, getState, useDemoState } from "@/lib/store";
 import { dateTimeLabel, hourOf, inQuiet, slotLabel, weekday } from "@/lib/time";
+import type { Channel } from "@/lib/types";
 import { MessageList } from "@/components/messages/MessageList";
-import { Button, Card, CardHeader, CategoryBadge, Note, PageHeader, Pill, StatusPill, cx } from "@/components/ui";
+import { Button, CHANNEL, Card, CardHeader, CategoryBadge, Note, PageHeader, Pill, StatusPill, cx } from "@/components/ui";
 
 const STEP_ICON = {
   ok: { icon: CircleCheck, cls: "text-emerald-600 bg-emerald-50 ring-emerald-200" },
@@ -46,6 +47,7 @@ export function TryView() {
   const current = trials.find((a) => a.id === selected) ?? trials[0];
   const [text, setText] = useState("");
   const [conflict, setConflict] = useState(false);
+  const [channel, setChannel] = useState<Channel>("sms");
   const [result, setResult] = useState<{ steps: Step[]; outcome: Outcome; text: string } | null>(null);
   const [revealed, setRevealed] = useState(0);
   const chatEnd = useRef<HTMLDivElement>(null);
@@ -87,7 +89,7 @@ export function TryView() {
 
   const submit = (t: string) => {
     if (!current || !t.trim()) return;
-    const r = processReply(getState(), current.id, t.trim(), { conflict });
+    const r = processReply(getState(), current.id, t.trim(), { conflict, channel });
     commit(r.state);
     setResult({ steps: r.steps, outcome: r.outcome, text: t.trim() });
     setRevealed(0);
@@ -100,7 +102,7 @@ export function TryView() {
       <PageHeader
         eyebrow="体験"
         title="求職者になって返信してみる"
-        description="候補日時を受け取った求職者として、自由に返信してください。右側に、システムが返信を受け取ってから送信するまでの判断が1段階ずつ表示されます。例文のボタンからも試せます。"
+        description="RDSで返信し、メールで候補日時を受け取った求職者として、自由に返信してください。返信の経路（SMS・メール・RDS）を選べます。右側に、システムが返信を受け取ってから送信するまでの判断が1段階ずつ表示されます。"
         actions={
           <Button variant="primary" onClick={start}>
             <Plus className="size-4" />
@@ -116,7 +118,7 @@ export function TryView() {
           </div>
           <h2 className="mt-4 text-lg font-bold text-ink">体験用の応募者を用意します</h2>
           <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-slate-600">
-            外部AIスカウトに「話を聞いてみたい」と返信した架空の応募者に、システムが候補日時を3つ提示したところから始まります。
+            RDSのスカウトに「話を聞いてみたい」と返信した架空の応募者に、システムがメールで候補日時を3つ提示したところから始まります。返信はSMS・メール・RDSのどれからでも試せます。
           </p>
           <Button variant="primary" size="lg" className="mt-5" onClick={start}>
             <Zap className="size-4" />
@@ -131,7 +133,7 @@ export function TryView() {
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">
                 <UserRound className="size-4 text-slate-400" />
                 <span className="text-sm font-bold text-ink">{current.name}</span>
-                <span className="text-xs text-slate-500">媒体A｜{current.job}</span>
+                <span className="text-xs text-slate-500">{current.job}｜連絡先：RDS・メール・SMS</span>
                 <StatusPill status={current.status} />
                 {trials.length > 1 && (
                   <select
@@ -155,6 +157,31 @@ export function TryView() {
                 <MessageList applicant={current} endRef={chatEnd} />
               </div>
               <div className="border-t border-slate-100 p-4">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] font-bold text-slate-600">返信の経路</span>
+                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5" role="radiogroup" aria-label="返信の経路">
+                    {(["sms", "mail", "rds"] as Channel[]).map((ch) => {
+                      const Icon = CHANNEL[ch].icon;
+                      return (
+                        <button
+                          key={ch}
+                          type="button"
+                          role="radio"
+                          aria-checked={channel === ch}
+                          onClick={() => setChannel(ch)}
+                          className={cx(
+                            "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors",
+                            channel === ch ? "bg-white text-brand-800 shadow-sm" : "text-slate-500 hover:text-ink",
+                          )}
+                        >
+                          <Icon className="size-3.5" />
+                          {CHANNEL_LABEL[ch]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[11.5px] text-slate-500">取り込み：{CHANNEL_HOW[channel].in}／返信：{CHANNEL_HOW[channel].out}</span>
+                </div>
                 <div className="mb-2 flex flex-wrap gap-1.5">
                   {samples.map((s) => (
                     <button
@@ -184,11 +211,11 @@ export function TryView() {
                     rows={2}
                     placeholder="例：来週の夜なら可能です"
                     className="min-h-[52px] flex-1 resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-[13px] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-                    aria-label="求職者としての返信"
+                    aria-label={`求職者としての返信（${CHANNEL_LABEL[channel]}）`}
                   />
                   <Button type="submit" variant="primary" size="lg" disabled={!text.trim()}>
                     <Send className="size-4" />
-                    返信する
+                    {CHANNEL_LABEL[channel]}で返信
                   </Button>
                 </form>
                 <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[12px] text-slate-600">
@@ -216,7 +243,7 @@ export function TryView() {
               </div>
               {night && (
                 <p className="mt-2 text-[12px] leading-relaxed text-slate-500">
-                  いまは深夜です。媒体のメッセージはすぐに返信しますが、SMSは{state.settings.smsQuietEnd}時まで待ってから送ります。右上の時刻から「平日の日中」に戻せます。
+                  いまは深夜です。メールとSMSで届いた返信には、その場ですぐ返信します（こちらから始める追客やリマインドのSMSは{state.settings.smsQuietEnd}時まで待ちます）。RDSの返信は、担当者が朝に取り込みます。右上の時刻から「平日の日中」に戻せます。
                 </p>
               )}
               {!night && (
@@ -235,7 +262,7 @@ export function TryView() {
               />
               {!result ? (
                 <div className="space-y-2 px-5 py-5 text-[13px] text-slate-500">
-                  {["返信を受信", "個人情報を伏せてAIへ渡す", "意向を分類", "自動で進めてよいかを判断", "日時を読み取り", "空き枠を再確認して確保", "送信前の安全確認", "送信・予約確定"].map((t, i) => (
+                  {["返信を受信（SMS・メール・RDS）", "同じ求職者を特定して履歴をひとつに", "すべての経路の追客をいったん停止", "個人情報を伏せてAIへ渡す", "意向を分類", "自動で進めてよいかを判断", "日時を読み取り", "空き枠を再確認して確保", "送信前の安全確認", "送信・予約確定"].map((t, i) => (
                     <div key={t} className="flex items-center gap-3">
                       <span className="flex size-6 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-400">{i + 1}</span>
                       {t}

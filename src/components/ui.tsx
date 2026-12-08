@@ -159,7 +159,7 @@ export function StatusPill({ status }: { status: ApplicantStatus }) {
 }
 
 export const CHANNEL: Record<Channel, { label: string; icon: typeof Mail }> = {
-  media: { label: "媒体メッセージ", icon: MessageSquareText },
+  rds: { label: "RDS", icon: MessageSquareText },
   mail: { label: "メール", icon: Mail },
   sms: { label: "SMS", icon: Smartphone },
 };

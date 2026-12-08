@@ -6,6 +6,8 @@
 import type { Applicant, Booking, Category, Channel, DemoState, LogKind, Message, RuleAction, Slot, StaffId } from "./types";
 import {
   CATEGORY,
+  CHANNEL_HOW,
+  CHANNEL_LABEL,
   OPEN_FROM,
   OPEN_TO,
   STAFF,
@@ -150,33 +152,56 @@ function sentToday(a: Applicant, date: string): number {
   return a.messages.filter((m) => m.from === "system" && m.channel !== "sms" && (m.state === "sent" || m.state === "scheduled") && dateOf(m.at) === date).length;
 }
 
-/** 送信時間帯の確認。静かな時間帯なら、明けた時刻に送信予約する */
-function timing(state: DemoState, channel: Channel, at: string): { ok: boolean; sendAt: string; note: string } {
+/**
+ * 送信時間帯の確認。静かな時間帯なら、明けた時刻に送信予約する。
+ * replyTo：求職者から同じ経路で届いた返信への、その場の応答かどうか（SMSでも夜間にすぐ返す）
+ */
+function timing(state: DemoState, channel: Channel, at: string, replyTo = false): { ok: boolean; sendAt: string; note: string } {
   const st = state.settings;
   const h = hourOf(at);
+  if (channel === "rds") return { ok: true, sendAt: at, note: "RDSは担当者が貼り付けて送信します" };
   if (channel === "sms") {
-    if (inQuiet(h, st.smsQuietStart, st.smsQuietEnd))
+    if (inQuiet(h, st.smsQuietStart, st.smsQuietEnd)) {
+      if (replyTo) return { ok: true, sendAt: at, note: "SMSで届いた返信へのその場の応答のため、夜間でもすぐに送信（こちらから始める追客・リマインドは夜間を避けます）" };
       return { ok: false, sendAt: quietEndsAt(at, st.smsQuietEnd), note: `SMSを控える時間帯（${st.smsQuietStart}時〜翌${st.smsQuietEnd}時）のため、${dateTimeLabel(quietEndsAt(at, st.smsQuietEnd))} に送信予約` };
+    }
     return { ok: true, sendAt: at, note: "SMSを送ってよい時間帯" };
   }
   if (st.mailQuiet && inQuiet(h, st.mailQuietStart, st.mailQuietEnd))
     return { ok: false, sendAt: quietEndsAt(at, st.mailQuietEnd), note: `深夜・早朝の送信を控える設定のため、${dateTimeLabel(quietEndsAt(at, st.mailQuietEnd))} に送信予約` };
-  return { ok: true, sendAt: at, note: "メッセージ・メールは時間帯の制限なし（設定で変更できます）" };
+  return { ok: true, sendAt: at, note: "メールは時間帯の制限なし（設定で変更できます）" };
 }
 
-/** 予約確定後のリマインドを予約する（前日18時のメール、当日3時間前のSMS） */
+/** 追客を送る経路：最後にこちらから連絡した経路を使い続ける（同じ内容を複数の経路で送らない） */
+function followChannel(a: Applicant): Channel {
+  const last = [...a.messages].reverse().find((m) => m.from !== "applicant" && m.state !== "held" && m.state !== "scheduled");
+  return last?.channel ?? "mail";
+}
+
+/** 経路ごとの連絡先（同一人物の特定に使う） */
+function maskEmail(e: string) {
+  const [u, d] = e.split("@");
+  return `${u.slice(0, 1)}***@${d}`;
+}
+function maskPhone(p: string) {
+  return p.replace(/^(\d{3})-\d{4}-(\d{2})(\d{2})$/, "$1-****-**$3");
+}
+
+/** 予約確定後のリマインドを予約する（前日18時のメール、当日3時間前のSMS。連絡先がない経路には送らない） */
 function scheduleReminders(state: DemoState, a: Applicant, b: Booking): [DemoState, string[]] {
   let s = state;
   const notes: string[] = [];
+  const hasMail = !a.contact || !!a.contact.email;
+  const hasSms = !a.contact || !!a.contact.phone;
   const dayBefore = `${addDays(b.slot.date, -1)}T18:00`;
-  if (dayBefore > s.clock) {
+  if (hasMail && dayBefore > s.clock) {
     [s] = addMessage(s, a.id, { at: dayBefore, from: "system", channel: "mail", text: tpl.T06(a.name, b.slot, b.url), template: "T06", state: "scheduled", scheduledFor: dayBefore });
     notes.push(`前日のご案内メール：${dateTimeLabel(dayBefore)}`);
   }
   let smsAt = addHours(slotStart(b.slot), -3);
   const st = s.settings;
   if (inQuiet(hourOf(smsAt), st.smsQuietStart, st.smsQuietEnd)) smsAt = quietEndsAt(smsAt, st.smsQuietEnd);
-  if (smsAt > s.clock && smsAt < slotStart(b.slot)) {
+  if (hasSms && smsAt > s.clock && smsAt < slotStart(b.slot)) {
     [s] = addMessage(s, a.id, { at: smsAt, from: "system", channel: "sms", text: tpl.T07(b.slot), template: "T07", state: "scheduled", scheduledFor: smsAt });
     notes.push(`当日のご案内SMS：${dateTimeLabel(smsAt)}`);
   }
@@ -195,8 +220,10 @@ export function createTrialApplicant(state: DemoState): [DemoState, string] {
   let s = s0;
   const name = TRIAL_NAMES[n % TRIAL_NAMES.length];
   const job = TRIAL_JOBS[n % TRIAL_JOBS.length];
-  const receivedAt = addMinutes(s.clock, -3);
+  const receivedAt = addMinutes(s.clock, -15);
+  const sentAt = addMinutes(s.clock, -3);
   const candidates = findSlots(s);
+  const no = String(n + 1).padStart(2, "0");
   const a: Applicant = {
     id,
     name,
@@ -209,14 +236,15 @@ export function createTrialApplicant(state: DemoState): [DemoState, string] {
     reason: "「話を聞いてみたい」＝面談の意向あり",
     candidates,
     followStep: 0,
-    followNext: addHours(addMinutes(s.clock, -1), s.settings.followHours[0]),
+    followNext: addHours(sentAt, s.settings.followHours[0]),
+    contact: { email: `trial${no}@example.jp`, phone: `090-0000-00${no}`, rdsId: `RDS-T${no}` },
     isTrial: true,
     messages: [],
   };
   s = { ...s, applicants: [a, ...s.applicants] };
-  [s] = addMessage(s, id, { at: receivedAt, from: "applicant", channel: "media", text: "スカウトを拝見しました。話を聞いてみたいです。" });
-  [s] = addMessage(s, id, { at: addMinutes(s.clock, -1), from: "system", channel: "media", text: tpl.T01(name, candidates), template: "T01", state: "sent" });
-  s = log(s, "send", `${name}さんに候補日時を3つ提示（T01）。返信から2分`, id, addMinutes(s.clock, -1));
+  [s] = addMessage(s, id, { at: receivedAt, from: "applicant", channel: "rds", text: "スカウトを拝見しました。話を聞いてみたいです。日程はメールでいただけると助かります。" });
+  [s] = addMessage(s, id, { at: sentAt, from: "system", channel: "mail", text: tpl.T01(name, candidates), template: "T01", state: "sent" });
+  s = log(s, "send", `${name}さん：担当者が取り込んだRDSの返信に、メールで候補日時を3つ提示（T01）`, id, sentAt);
   return [s, id];
 }
 
@@ -224,20 +252,60 @@ export function createTrialApplicant(state: DemoState): [DemoState, string] {
 
 export type ProcessResult = { state: DemoState; steps: Step[]; outcome: Outcome };
 
-export function processReply(state: DemoState, applicantId: string, text: string, opts: { conflict?: boolean } = {}): ProcessResult {
+export function processReply(state: DemoState, applicantId: string, text: string, opts: { conflict?: boolean; channel?: Channel } = {}): ProcessResult {
   let s = state;
   const steps: Step[] = [];
   const a0 = getApplicant(s, applicantId);
   if (!a0) return { state, steps, outcome: { headline: "応募者が見つかりません", tone: "rose" } };
   const now = s.clock;
   const replyAt = addMinutes(now, 1);
+  const channel: Channel = opts.channel ?? "mail";
+  const manual = channel === "rds"; // RDSは担当者が貼り付けて送る
+  const chName = CHANNEL_LABEL[channel];
 
   // 1. 受信
-  [s] = addMessage(s, applicantId, { at: now, from: "applicant", channel: "media", text });
+  const history = { rds: 0, mail: 0, sms: 0 } as Record<Channel, number>;
+  for (const m of a0.messages) if (m.state !== "scheduled" && m.state !== "held") history[m.channel]++;
+  [s] = addMessage(s, applicantId, { at: now, from: "applicant", channel, text });
   steps.push({
-    title: "返信を受信",
+    title: `${chName}で返信を受信`,
     status: "ok",
-    lines: [`${dateTimeLabel(now)}　媒体Aのメッセージ（${a0.name}さん）`, "本番では、媒体の連携方法（公式連携・通知メールなど）に合わせて取り込みます"],
+    lines: [`${dateTimeLabel(now)}　${CHANNEL_HOW[channel].in}`],
+  });
+
+  // 2. 同一人物の特定（どの経路から来ても、同じ求職者の履歴にまとめる）
+  const ct = a0.contact ?? {};
+  const key =
+    channel === "mail" && ct.email
+      ? `送信元のメールアドレス（${maskEmail(ct.email)}）`
+      : channel === "sms" && ct.phone
+        ? `送信元の電話番号（${maskPhone(ct.phone)}）`
+        : channel === "rds" && ct.rdsId
+          ? `RDSの会員ID（${ct.rdsId}）`
+          : null;
+  const lastOut = [...a0.messages].reverse().find((m) => m.from !== "applicant" && m.state !== "scheduled" && m.state !== "held");
+  steps.push({
+    title: "同じ求職者を特定して履歴をひとつに",
+    status: key ? "ok" : "warn",
+    lines: [
+      key ? `${key}が、登録済みの${a0.name}さんと一致` : "登録済みの連絡先と一致しないため、担当者が誰からの返信かを確認します",
+      `これまでのやり取り（RDS ${history.rds}件・メール ${history.mail}件・SMS ${history.sms}件）をひとつの履歴として読み取りに使います`,
+      ...(lastOut && lastOut.channel !== channel ? [`前回は${CHANNEL_LABEL[lastOut.channel]}でご案内しましたが、${chName}での返信も同じ方として続きから対応します`] : []),
+    ],
+  });
+
+  // 3. ほかの経路の追客をすべて止める
+  const pendingFollow = a0.followNext && !a0.stopped && a0.status === "proposed" ? a0.followNext : undefined;
+  s = updateApplicant(s, applicantId, { followNext: undefined });
+  steps.push({
+    title: "すべての経路の追客をいったん停止",
+    status: "ok",
+    lines: [
+      pendingFollow
+        ? `予定していた追客（${dateTimeLabel(pendingFollow)}・${CHANNEL_LABEL[followChannel(a0)]}で日程確認）を取り消しました`
+        : "予定していた追客はありません",
+      "どの経路から返信があっても、RDS・メール・SMSのすべてで追客を止めます（返信の内容に応じて、必要な場合だけ次の予定を立て直します）",
+    ],
   });
 
   // 2. 個人情報を伏せる
@@ -284,11 +352,17 @@ export function processReply(state: DemoState, applicantId: string, text: string
     rule = "human";
     why.push(`本日の送信が上限（${s.settings.dailyLimit}通）に達しているため、担当者に回します`);
   }
+  if (manual && rule !== "human") {
+    if (rule === "auto") rule = "approve";
+    why.push("RDSは利用約款で自動巡回プログラム（RPAを含む）が禁止されているため、返信文と日程の確保までを自動で行い、送信は担当者がRDSに貼り付けて行います");
+  }
+  const ruleLabel = (r: RuleAction) => (manual && r === "approve" ? "担当者がRDSで送信" : labelRule(r));
   steps.push({
     title: "自動で進めてよいかを判断",
     status: rule === "auto" ? "ok" : rule === "approve" ? "info" : "stop",
-    lines: [`ルール：${CATEGORY[c.category].label} →「${rule === ruleRaw ? labelRule(ruleRaw) : `${labelRule(ruleRaw)}」のところを「${labelRule(rule)}`}」`, ...why],
+    lines: [`ルール：${CATEGORY[c.category].label} →「${rule === ruleRaw ? ruleLabel(ruleRaw) : `${labelRule(ruleRaw)}」のところを「${ruleLabel(rule)}`}」`, ...why],
   });
+  const waitWord = manual ? "担当者のRDS送信待ち" : "承認待ち";
 
   // 担当者に回すだけのケース
   if (rule === "human" && c.category !== "decline") {
@@ -313,36 +387,37 @@ export function processReply(state: DemoState, applicantId: string, text: string
   // 分類ごとの処理
   const a = getApplicant(s, applicantId)!;
   let outcome: Outcome = { headline: "", tone: "emerald" };
-  const send = (st: DemoState, channel: Channel, body: string, template: string, extra?: string[]): [DemoState, Message, string[]] => {
+  const send = (st: DemoState, ch: Channel, body: string, template: string, extra?: string[]): [DemoState, Message, string[]] => {
     const lines: string[] = [];
     let s2 = st;
-    const tm = timing(s2, channel, replyAt);
+    const tm = timing(s2, ch, replyAt, ch === channel);
     const state = rule === "approve" ? "pending" : tm.ok ? "sent" : "scheduled";
     const [s3, m] = addMessage(s2, applicantId, {
       at: state === "scheduled" ? tm.sendAt : replyAt,
       from: "system",
-      channel,
+      channel: ch,
       text: body,
       template,
       state,
       scheduledFor: state === "scheduled" ? tm.sendAt : undefined,
     });
     s2 = s3;
-    if (state === "pending") lines.push(`定型文「${TEMPLATE_NAMES[template]}」を作成し、担当者の承認待ちにしました`);
+    if (state === "pending")
+      lines.push(manual ? `定型文「${TEMPLATE_NAMES[template]}」でRDSへの返信文を用意しました（担当者がコピーしてRDSで送信）` : `定型文「${TEMPLATE_NAMES[template]}」を作成し、担当者の承認待ちにしました`);
     else if (state === "scheduled") lines.push(tm.note);
-    else lines.push(`定型文「${TEMPLATE_NAMES[template]}」を送信しました（返信から1分）`);
-    s2 = log(s2, state === "pending" ? "approve" : state === "scheduled" ? "hold" : "send", `${a.name}さん：${TEMPLATE_NAMES[template]}を${state === "pending" ? "作成（承認待ち）" : state === "scheduled" ? "送信予約" : "送信"}`, applicantId, replyAt);
+    else lines.push(`定型文「${TEMPLATE_NAMES[template]}」を${CHANNEL_LABEL[ch]}で送信しました（返信から1分）`);
+    s2 = log(s2, state === "pending" ? "approve" : state === "scheduled" ? "hold" : "send", `${a.name}さん：${TEMPLATE_NAMES[template]}を${state === "pending" ? `作成（${waitWord}）` : state === "scheduled" ? "送信予約" : `${CHANNEL_LABEL[ch]}で送信`}`, applicantId, replyAt);
     return [s2, m, [...lines, ...(extra ?? [])]];
   };
 
   const safety = (extra: string[] = []): Step => {
-    const tm = timing(s, "media", replyAt);
+    const tm = timing(s, channel, replyAt, true);
     return {
       title: "送信前の安全確認",
       status: "ok",
       lines: [
-        "停止希望・苦情・予約済みの記録がないことを、送信の直前にもう一度確認",
-        "同じ内容をすでに送っていないことを確認（二重送信の防止）",
+        "停止希望・苦情・予約済みの記録が、RDS・メール・SMSのどの経路にもないことを、送信の直前にもう一度確認",
+        `返信は、求職者が使った経路（${chName}）だけで送り、同じ内容をほかの経路で重ねて送りません（重複連絡の防止）`,
         `本日この方への送信：${sentToday(getApplicant(s, applicantId)!, dateOf(now))}通（上限 ${s.settings.dailyLimit}通）`,
         tm.note,
         ...extra,
@@ -426,28 +501,18 @@ export function processReply(state: DemoState, applicantId: string, text: string
           status: "ok",
           lines: [
             `${slotLabel(target)}：空きを再確認 → 担当 ${STAFF[staff].name}（${s.settings.assign === "least" ? "担当件数の少ない人を優先" : "順番に割り当て"}）`,
-            rule === "approve" ? "承認されるまでの間、この枠を仮押さえしています（ほかの方の予約と重なりません）" : "カレンダーに登録し、面談URLを発行しました",
+            ...(a.messages[0]?.channel === "rds"
+              ? ["RDS経由の方は、初回面談をスカウトの送信者名の担当者が行うルールがあるため、本番ではスカウトの送信者を優先して割り当てます"]
+              : []),
+            rule === "approve" ? `${manual ? "担当者がRDSで送信する" : "承認される"}までの間、この枠を仮押さえしています（ほかの方の予約と重なりません）` : "カレンダーに登録し、面談URLを発行しました",
             `面談URL：${booking.url}`,
           ],
         });
         steps.push(safety());
-        let m: Message;
         let lines: string[];
-        [s, m, lines] = send(s, "media", tpl.T02(a.name, target, staff, booking.url), "T02");
-        void m;
+        [s, , lines] = send(s, channel, tpl.T02(a.name, target, staff, booking.url), "T02");
         const extra: string[] = [];
         if (rule !== "approve") {
-          // 到着確認のSMS
-          const tm = timing(s, "sms", replyAt);
-          [s] = addMessage(s, applicantId, {
-            at: tm.ok ? replyAt : tm.sendAt,
-            from: "system",
-            channel: "sms",
-            text: `【サンプル人材紹介】面談のご予約を承りました（${slotLabel(target)}）。詳細は媒体のメッセージをご確認ください。`,
-            state: tm.ok ? "sent" : "scheduled",
-            scheduledFor: tm.ok ? undefined : tm.sendAt,
-          });
-          extra.push(tm.ok ? "到着確認のSMSも送信しました" : `到着確認のSMSは ${tm.note.replace(/^.*のため、/, "")}`);
           let notes: string[];
           [s, notes] = scheduleReminders(s, getApplicant(s, applicantId)!, booking);
           extra.push(...notes);
@@ -460,25 +525,35 @@ export function processReply(state: DemoState, applicantId: string, text: string
           followNext: undefined,
         });
         steps.push({
-          title: rule === "approve" ? "送信（承認待ち）" : "送信・予約確定",
+          title: rule === "approve" ? `送信（${waitWord}）` : "送信・予約確定",
           status: rule === "approve" ? "info" : "ok",
-          lines: [...lines, ...extra, rule === "approve" ? "承認されると予約が確定し、前日・当日のご案内も自動で予約されます" : "追客は自動で止めました（予約済みのため）"],
+          lines: [
+            ...lines,
+            ...extra,
+            rule === "approve"
+              ? `${manual ? "担当者がRDSで送信" : "承認"}すると予約が確定し、前日・当日のご案内もメール・SMSで自動で予約されます`
+              : "予約済みのため、どの経路の追客も再開しません",
+          ],
         });
         outcome =
           rule === "approve"
-            ? { headline: `${slotLabel(target)} を仮押さえし、確定のご案内を承認待ちにしました`, tone: "brand" }
-            : { headline: `${slotLabel(target)} で面談予約が確定しました（返信から1分）`, tone: "emerald" };
+            ? { headline: manual ? `${slotLabel(target)} を仮押さえし、RDSへの返信文を用意しました（担当者が貼り付けて送信）` : `${slotLabel(target)} を仮押さえし、確定のご案内を承認待ちにしました`, tone: "brand" }
+            : { headline: `${chName}での返信から1分で、${slotLabel(target)} の面談予約が確定しました`, tone: "emerald" };
       }
     }
 
     if (!target) {
       steps.push(safety());
       let lines: string[];
-      [s, , lines] = send(s, "media", tpl.T03(a.name, lead, alt), "T03");
+      [s, , lines] = send(s, channel, tpl.T03(a.name, lead, alt), "T03");
       const fn = addHours(replyAt, s.settings.followHours[0]);
       s = updateApplicant(s, applicantId, { status: rule === "approve" ? "approval" : "proposed", candidates: alt, followStep: 0, followNext: fn });
-      steps.push({ title: rule === "approve" ? "送信（承認待ち）" : "候補日時を再提示", status: rule === "approve" ? "info" : "ok", lines: [...lines, `返信がなければ ${dateTimeLabel(fn)} に日程確認をお送りします（返信があればその時点で中止）`] });
-      outcome = { headline: rule === "approve" ? "候補日時の再提示を承認待ちにしました" : "希望に合う候補日時を3つ提示しました", tone: rule === "approve" ? "brand" : "emerald" };
+      steps.push({
+        title: rule === "approve" ? `送信（${waitWord}）` : "候補日時を再提示",
+        status: rule === "approve" ? "info" : "ok",
+        lines: [...lines, `返信がなければ ${dateTimeLabel(fn)} に${chName}で日程確認をお送りします（どの経路でも返信があればその時点で中止）`],
+      });
+      outcome = { headline: rule === "approve" ? `候補日時の再提示を${waitWord}にしました` : `希望に合う候補日時を3つ、${chName}で提示しました`, tone: rule === "approve" ? "brand" : "emerald" };
     }
   } else if (c.category === "question") {
     const d = draftAnswer(text);
@@ -498,7 +573,7 @@ export function processReply(state: DemoState, applicantId: string, text: string
         [s] = addMessage(s, applicantId, {
           at: replyAt,
           from: "system",
-          channel: "media",
+          channel,
           text: `${a.name}様\nご質問ありがとうございます。\n${partial}\n${d.noBasis ? `${d.noBasis}については、担当者が確認のうえあらためてご連絡いたします。` : ""}\n\nサンプル人材紹介 キャリア相談窓口`,
           template: "Q",
           state: "pending",
@@ -512,33 +587,34 @@ export function processReply(state: DemoState, applicantId: string, text: string
       steps.push(safety());
       const body = `${a.name}様\nご質問ありがとうございます。\n${d.parts.map((p) => p.answer).join("\n")}\nよろしければ、先にお送りした候補日時から番号をお選びください。\n\nサンプル人材紹介 キャリア相談窓口`;
       let lines: string[];
-      [s, , lines] = send(s, "media", body, "Q");
-      s = updateApplicant(s, applicantId, { status: rule === "approve" ? "approval" : "proposed" });
-      steps.push({ title: rule === "approve" ? "回答案を承認待ちに" : "回答を送信", status: rule === "approve" ? "info" : "ok", lines: [...lines, "回答は資料に書かれている内容だけで作っています"] });
-      outcome = { headline: rule === "approve" ? "根拠のある回答案を作り、担当者の承認待ちにしました" : "根拠のある内容で回答しました", tone: rule === "approve" ? "brand" : "emerald" };
+      [s, , lines] = send(s, channel, body, "Q");
+      const fn = rule === "approve" ? undefined : addHours(replyAt, s.settings.followHours[0]);
+      s = updateApplicant(s, applicantId, { status: rule === "approve" ? "approval" : "proposed", followNext: fn });
+      steps.push({ title: rule === "approve" ? `回答案を${waitWord}に` : "回答を送信", status: rule === "approve" ? "info" : "ok", lines: [...lines, "回答は資料に書かれている内容だけで作っています"] });
+      outcome = { headline: rule === "approve" ? `根拠のある回答案を作り、${waitWord}にしました` : "根拠のある内容で回答しました", tone: rule === "approve" ? "brand" : "emerald" };
     }
   } else if (c.category === "undecided") {
     const w = parseWaitPeriod(text, now);
     steps.push({ title: "転職時期を読み取り", status: "ok", lines: [`希望時期：${w.label}`, `時期待ちリストに登録し、${w.notify.replace(/^(\d+)-(\d+)-(\d+)$/, (_, y, m, d) => `${y}年${Number(m)}月${Number(d)}日`)}に担当者へお知らせします`, "求職者への自動の追客はしません"] });
     steps.push(safety());
     let lines: string[];
-    [s, , lines] = send(s, "media", tpl.T04(a.name), "T04");
+    [s, , lines] = send(s, channel, tpl.T04(a.name), "T04");
     s = updateApplicant(s, applicantId, { status: rule === "approve" ? "approval" : "waiting", waitUntil: w.notify, followNext: undefined });
-    steps.push({ title: rule === "approve" ? "送信（承認待ち）" : "保留のご案内を送信", status: rule === "approve" ? "info" : "ok", lines: [...lines, "追客は止めました"] });
+    steps.push({ title: rule === "approve" ? `送信（${waitWord}）` : "保留のご案内を送信", status: rule === "approve" ? "info" : "ok", lines: [...lines, "RDS・メール・SMSのすべてで追客を止めました"] });
     outcome = { headline: `追客を止め、${w.label}に担当者へ知らせる「時期待ちリスト」に登録しました`, tone: "slate" };
   } else if (c.category === "decline") {
     let lines: string[] = [];
     if (rule !== "human") {
       steps.push(safety(["停止希望の方へは、このお礼の1通だけを送り、以後は一切送信しません"]));
-      [s, , lines] = send(s, "media", tpl.T05(a.name), "T05");
+      [s, , lines] = send(s, channel, tpl.T05(a.name), "T05");
     }
     // 予約や仮押さえがあれば取り消す
     s = { ...s, bookings: s.bookings.map((b) => (b.applicantId === applicantId && (b.status === "booked" || b.status === "hold") ? { ...b, status: "canceled" } : b)) };
     s = { ...s, applicants: s.applicants.map((x) => (x.id === applicantId ? { ...x, messages: x.messages.filter((m) => m.state !== "scheduled") } : x)) };
     s = updateApplicant(s, applicantId, { status: "stopped", stopped: true, followNext: undefined });
-    s = log(s, "stop", `${a.name}さん：辞退・停止希望のため、すべてのチャネルで追客を停止`, applicantId);
-    steps.push({ title: "追客を停止", status: "ok", lines: [...lines, "メッセージ・メール・SMSのすべてで、予定していた送信を取り消しました"] });
-    outcome = { headline: "停止希望を受け付け、すべての追客を止めました", tone: "slate" };
+    s = log(s, "stop", `${a.name}さん：${chName}で辞退・停止希望があったため、RDS・メール・SMSのすべてで追客を停止`, applicantId);
+    steps.push({ title: "すべての経路で追客を停止", status: "ok", lines: [...lines, `${chName}での申し出ですが、RDS・メール・SMSのすべてで、予定していた送信（リマインドを含む）を取り消しました`, "今後どの経路からも自動では送りません"] });
+    outcome = { headline: `${chName}での停止希望を受け付け、すべての経路の追客を止めました`, tone: "slate" };
   }
 
   return { state: s, steps, outcome };
@@ -559,9 +635,13 @@ export function approveMessage(state: DemoState, applicantId: string, messageId:
   s = updateApplicant(s, applicantId, (x) => ({
     messages: x.messages.map((y) => (y.id === messageId ? { ...y, at: tm.ok ? s.clock : tm.sendAt, state: tm.ok ? "sent" : "scheduled", scheduledFor: tm.ok ? undefined : tm.sendAt } : y)),
   }));
-  s = log(s, "approve", `${a.name}さん：担当者が「${TEMPLATE_NAMES[m.template ?? "Q"] ?? "メッセージ"}」を承認して送信`, applicantId);
+  const tname = TEMPLATE_NAMES[m.template ?? "Q"] ?? "メッセージ";
+  s = log(s, "approve", m.channel === "rds" ? `${a.name}さん：担当者が「${tname}」をRDSに貼り付けて送信` : `${a.name}さん：担当者が「${tname}」を承認して送信`, applicantId);
   const hold = s.bookings.find((b) => b.applicantId === applicantId && b.status === "hold");
-  if (hold && m.template === "T02") {
+  if (a.status === "stopped" || m.template === "T05") {
+    // 辞退・停止希望へのお礼。送ったあとも停止のまま
+    s = updateApplicant(s, applicantId, { status: "stopped", followNext: undefined });
+  } else if (hold && m.template === "T02") {
     s = { ...s, bookings: s.bookings.map((b) => (b.id === hold.id ? { ...b, status: "booked" } : b)) };
     [s] = scheduleReminders(s, getApplicant(s, applicantId)!, hold);
     s = updateApplicant(s, applicantId, { status: "booked" });
@@ -621,7 +701,7 @@ export function advanceClock(state: DemoState, to: string): { state: DemoState; 
       if (m.state === "scheduled" && m.scheduledFor && m.scheduledFor > from && m.scheduledFor <= to) {
         const blocked = a.stopped || a.status === "stopped";
         s = updateApplicant(s, a.id, (x) => ({ messages: x.messages.map((y) => (y.id === m.id ? { ...y, state: blocked ? "held" : "sent" } : y)) }));
-        const name = m.template ? TEMPLATE_NAMES[m.template] : m.channel === "sms" ? "到着確認SMS" : "メッセージ";
+        const name = m.template ? TEMPLATE_NAMES[m.template] : `${CHANNEL_LABEL[m.channel]}のメッセージ`;
         s = log(s, blocked ? "stop" : "remind", `${a.name}さん：${name}を${blocked ? "停止条件により送信取りやめ" : "送信"}`, a.id, m.scheduledFor);
         events.push(`${dateTimeLabel(m.scheduledFor)}　${a.name}さんに${name}を${blocked ? "送らずに止めました（停止条件）" : "送信"}`);
       }
@@ -657,8 +737,12 @@ export function advanceClock(state: DemoState, to: string): { state: DemoState; 
         body = tpl.T11(a.name);
         template = "T11";
       }
-      const tm = timing(s, "media", at);
-      [s] = addMessage(s, a.id, { at: tm.ok ? at : tm.sendAt, from: "system", channel: "media", text: body, template, state: "sent" });
+      // 最後にこちらから連絡した経路だけで送る（同じ内容を複数の経路に重ねない）
+      const ch = followChannel(a);
+      const tm = timing(s, ch, at);
+      const sendAt = tm.ok ? at : tm.sendAt;
+      const msgState = ch === "rds" ? "pending" : sendAt <= to ? "sent" : "scheduled";
+      [s] = addMessage(s, a.id, { at: sendAt, from: "system", channel: ch, text: body, template, state: msgState, scheduledFor: msgState === "scheduled" ? sendAt : undefined });
       const nextStep = step + 1;
       const done = template === "T11";
       s = updateApplicant(s, a.id, {
@@ -667,8 +751,9 @@ export function advanceClock(state: DemoState, to: string): { state: DemoState; 
         followNext: done ? undefined : addHours(base, hours[Math.min(nextStep, hours.length - 1)]),
         status: done ? "stopped" : "proposed",
       });
-      s = log(s, "followup", `${a.name}さん：返信がないため${TEMPLATE_NAMES[template]}を送信（停止条件を直前に確認済み）`, a.id, at);
-      events.push(`${dateTimeLabel(at)}　${a.name}さんに${TEMPLATE_NAMES[template]}を送信`);
+      const what = ch === "rds" ? "RDSで送る文面を用意（担当者が送信）" : msgState === "scheduled" ? `${CHANNEL_LABEL[ch]}で${dateTimeLabel(sendAt)}に送信予約` : `${CHANNEL_LABEL[ch]}で送信`;
+      s = log(s, "followup", `${a.name}さん：返信がないため${TEMPLATE_NAMES[template]}を${what}（どの経路にも返信・停止希望がないことを直前に確認）`, a.id, at);
+      events.push(`${dateTimeLabel(at)}　${a.name}さんに${TEMPLATE_NAMES[template]}を${what}`);
       changed = true;
     }
   }

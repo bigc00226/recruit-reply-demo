@@ -2,14 +2,22 @@
 
 import { useMemo, useState } from "react";
 import { Ban, CircleCheck, Pencil, Play, Search, ShieldAlert, X } from "lucide-react";
-import { CATEGORY, CATEGORY_ORDER, STAFF, TEMPLATE_NAMES } from "@/lib/data";
+import { CATEGORY, CATEGORY_ORDER, CHANNEL_LABEL, STAFF, TEMPLATE_NAMES } from "@/lib/data";
 import { correctCategory, markResolved, toggleStop } from "@/lib/engine";
 import { commit, getState, useDemoState } from "@/lib/store";
 import { addHours, dateTimeLabel, shortDateTime, slotLabel } from "@/lib/time";
-import type { Applicant, ApplicantStatus, Category, DemoState } from "@/lib/types";
+import type { Applicant, ApplicantStatus, Category, Channel, DemoState } from "@/lib/types";
 import { setHash, useHash } from "@/lib/useHash";
 import { MessageList } from "@/components/messages/MessageList";
 import { Button, Card, CategoryBadge, Note, PageHeader, Pill, StatusPill, cx } from "@/components/ui";
+
+/** やり取りのあった経路（RDS・メール・SMS）。どの経路のやり取りも同じ方の履歴にまとまっている */
+function channelsOf(a: Applicant): string {
+  return (["rds", "mail", "sms"] as Channel[])
+    .filter((c) => a.messages.some((m) => m.channel === c && m.state !== "held" && m.state !== "scheduled"))
+    .map((c) => CHANNEL_LABEL[c])
+    .join("・");
+}
 
 const TABS: { id: string; label: string; match: (a: Applicant) => boolean }[] = [
   { id: "all", label: "すべて", match: () => true },
@@ -120,7 +128,7 @@ export function ApplicantsView() {
                         {a.sensitive && <ShieldAlert className="size-3.5 text-amber-600" aria-label="配慮が必要な情報あり" />}
                       </div>
                       <div className="text-[11.5px] text-slate-500">
-                        媒体{a.media}｜{a.job}
+                        {channelsOf(a)}｜{a.job}
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
@@ -169,8 +177,9 @@ function Detail({ a, s }: { a: Applicant; s: DemoState }) {
             <StatusPill status={a.status} />
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            媒体{a.media}｜{a.job}｜返信 {dateTimeLabel(a.receivedAt)}
+            {a.job}｜返信 {dateTimeLabel(a.receivedAt)}
           </p>
+          <p className="mt-0.5 text-xs text-slate-500">やり取りの経路：{channelsOf(a)}（同じ方として、ひとつの履歴にまとめています）</p>
         </div>
         <button type="button" onClick={() => setHash("")} className="text-slate-400 hover:text-slate-600" aria-label="閉じる">
           <X className="size-5" />

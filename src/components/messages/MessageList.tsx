@@ -1,8 +1,8 @@
 "use client";
 
 import { Fragment, type Ref } from "react";
-import { Bot, CircleCheck, Clock, Hand, Send } from "lucide-react";
-import { TEMPLATE_NAMES } from "@/lib/data";
+import { Bot, CircleCheck, Clock, Copy, Hand, Send } from "lucide-react";
+import { CHANNEL_LABEL, TEMPLATE_NAMES } from "@/lib/data";
 import { approveMessage } from "@/lib/engine";
 import { commit, getState } from "@/lib/store";
 import { dateTimeLabel, shortDateTime } from "@/lib/time";
@@ -20,7 +20,11 @@ function MessageItem({ m, applicant, compact }: { m: Message; applicant: Applica
         <span className="h-px w-6 bg-slate-200" />
         <Bot className="size-3.5" />
         <span className="tnum">{shortDateTime(m.at)}</span>
-        {m.state === "held" ? <span className="text-rose-600">{m.text.replace(/^（|）$/g, "")}</span> : <span>{m.template ? `${m.template} ${TEMPLATE_NAMES[m.template]}を送信` : m.text}</span>}
+        {m.state === "held" ? (
+          <span className="text-rose-600">{m.text.replace(/^（|）$/g, "")}</span>
+        ) : (
+          <span>{m.template ? `${CHANNEL_LABEL[m.channel]}で ${m.template} ${TEMPLATE_NAMES[m.template]}を送信` : m.text}</span>
+        )}
         <span className="h-px w-6 bg-slate-200" />
       </div>
     );
@@ -33,7 +37,7 @@ function MessageItem({ m, applicant, compact }: { m: Message; applicant: Applica
           {!mine && (
             <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
               {m.from === "staff" ? <Hand className="size-3.5" /> : <Bot className="size-3.5 text-brand-600" />}
-              {m.from === "staff" ? "担当者" : "自動対応"}
+              {m.from === "staff" ? "担当者" : m.channel === "rds" ? "自動で作成（担当者がRDSで送信）" : "自動対応"}
             </span>
           )}
           {mine && <span className="font-semibold text-slate-600">{applicant.name}</span>}
@@ -68,7 +72,7 @@ function MessageItem({ m, applicant, compact }: { m: Message; applicant: Applica
               </span>
             )}
             {m.state === "held" && <span className="text-rose-600">停止条件により送信を取りやめ</span>}
-            {m.state === "pending" && (
+            {m.state === "pending" && m.channel !== "rds" && (
               <>
                 <span className="inline-flex items-center gap-1 font-semibold text-amber-800">
                   <Hand className="size-3.5" />
@@ -77,6 +81,26 @@ function MessageItem({ m, applicant, compact }: { m: Message; applicant: Applica
                 <Button size="sm" variant="primary" className="h-7" onClick={() => commit(approveMessage(getState(), applicant.id, m.id))}>
                   <Send className="size-3.5" />
                   承認して送信
+                </Button>
+              </>
+            )}
+            {m.state === "pending" && m.channel === "rds" && (
+              <>
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-800">
+                  <Hand className="size-3.5" />
+                  担当者がRDSに貼り付けて送信
+                </span>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  className="h-7"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(m.text).catch(() => {});
+                    commit(approveMessage(getState(), applicant.id, m.id));
+                  }}
+                >
+                  <Copy className="size-3.5" />
+                  コピーして送信済みにする
                 </Button>
               </>
             )}

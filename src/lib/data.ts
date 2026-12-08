@@ -1,10 +1,21 @@
 /**
  * デモ用の架空データ。会社名・人名・日時・数値はすべて架空です。
  */
-import type { Applicant, Booking, Category, RuleAction, Settings, Slot, StaffId } from "./types";
+import type { Applicant, Booking, Category, Channel, RuleAction, Settings, Slot, StaffId } from "./types";
 import { addDays, slotLabel } from "./time";
 
 export const COMPANY = "サンプル人材紹介";
+
+/* ---------------- 連絡の経路 ---------------- */
+
+export const CHANNEL_LABEL: Record<Channel, string> = { rds: "RDS", mail: "メール", sms: "SMS" };
+
+/** 経路ごとの取り込み・送信の方法。RDSは利用約款で自動巡回プログラム（RPAを含む）が禁止されているため、取り込みと送信に担当者の操作を残す */
+export const CHANNEL_HOW: Record<Channel, { in: string; out: string }> = {
+  mail: { in: "会社のメールアドレスに届いた返信を自動で取り込み", out: "自動で送信" },
+  sms: { in: "SMS配信サービスの返信用の番号に届いた返信を自動で取り込み", out: "自動で送信" },
+  rds: { in: "担当者がRDSの返信を管理画面に貼り付けて取り込み", out: "返信文を用意し、担当者がRDSに貼り付けて送信" },
+};
 
 /* ---------------- 分類 ---------------- */
 
@@ -158,7 +169,7 @@ export const SEED_BOOKINGS: Booking[] = [
   { id: "b-kobayashi", applicantId: "a8", staff: "yamamoto", slot: { date: "2026-12-02", hour: 12 }, url: meetUrl("a8"), status: "done" },
 ];
 
-const sys = (id: string, at: string, text: string, template?: string, channel: "media" | "mail" | "sms" = "media") => ({
+const sys = (id: string, at: string, text: string, template?: string, channel: Channel = "mail") => ({
   id,
   at,
   from: "system" as const,
@@ -167,7 +178,7 @@ const sys = (id: string, at: string, text: string, template?: string, channel: "
   template,
   state: "sent" as const,
 });
-const app = (id: string, at: string, text: string) => ({ id, at, from: "applicant" as const, channel: "media" as const, text });
+const app = (id: string, at: string, text: string, channel: Channel = "mail") => ({ id, at, from: "applicant" as const, channel, text });
 
 const cands1: Slot[] = [
   { date: "2026-12-11", hour: 18 },
@@ -181,18 +192,19 @@ export const SEED_APPLICANTS: Applicant[] = [
     name: "井上 七海",
     media: "A",
     job: "介護スタッフ（日勤のみ）",
-    receivedAt: "2026-12-09T20:12",
+    receivedAt: "2026-12-09T15:12",
     status: "booked",
     category: "interview",
     confidence: 0.97,
-    reason: "「②でお願いします」＝候補②を選択",
+    reason: "SMSで「②でお願いします」＝メールで送った候補②を選択",
     staff: "nakamura",
     bookingId: "b-ino",
+    contact: { email: "n.inoue@example.jp", phone: "090-0000-1313", rdsId: "RDS-1313" },
     messages: [
-      app("m13-1", "2026-12-09T20:12", "スカウトありがとうございます。話を聞いてみたいです。"),
-      sys("m13-2", "2026-12-09T20:14", "（候補日時の提示）", "T01"),
-      app("m13-3", "2026-12-09T21:03", "②でお願いします"),
-      sys("m13-4", "2026-12-09T21:05", "（面談予約の確定）", "T02"),
+      app("m13-1", "2026-12-09T15:12", "スカウトありがとうございます。話を聞いてみたいです。日程はメールでいただけると助かります。", "rds"),
+      sys("m13-2", "2026-12-09T15:20", "（候補日時の提示）", "T01"),
+      app("m13-3", "2026-12-09T20:31", "②でお願いします", "sms"),
+      sys("m13-4", "2026-12-09T20:32", "（面談予約の確定）", "T02", "sms"),
     ],
   },
   {
@@ -219,19 +231,20 @@ export const SEED_APPLICANTS: Applicant[] = [
     name: "鈴木 翔太",
     media: "A",
     job: "法人営業（物流サービス）",
-    receivedAt: "2026-12-08T19:05",
+    receivedAt: "2026-12-08T17:05",
     status: "proposed",
     category: "interview",
     confidence: 0.9,
     reason: "「話を聞いてみたい」＝面談の意向あり",
     candidates: cands1,
     followStep: 1,
-    followNext: "2026-12-10T19:07",
+    followNext: "2026-12-10T17:16",
+    contact: { email: "s.suzuki@example.jp", phone: "090-0000-0202", rdsId: "RDS-0202" },
     messages: [
-      app("m2-1", "2026-12-08T19:05", "話を聞いてみたいです。"),
-      sys("m2-2", "2026-12-08T19:07", "（候補日時の提示）", "T01"),
-      sys("m2-3", "2026-12-09T19:07", "（追客1回目：日程のご確認）", "T08"),
-      { id: "m2-4", at: "2026-12-09T19:08", from: "system", channel: "sms", text: "（SMSでの到着確認）送信に失敗しました：番号に届きませんでした", state: "held" },
+      app("m2-1", "2026-12-08T17:05", "話を聞いてみたいです。", "rds"),
+      { id: "m2-2", at: "2026-12-08T17:15", from: "system", channel: "sms", text: "（SMSで候補日時を送信）送信に失敗しました：番号に届かなかったため、メールで送り直します", state: "held" },
+      sys("m2-3", "2026-12-08T17:16", "（候補日時の提示）", "T01"),
+      sys("m2-4", "2026-12-09T17:16", "（追客1回目：日程のご確認）", "T08"),
     ],
   },
   {
@@ -262,8 +275,8 @@ export const SEED_APPLICANTS: Applicant[] = [
     reason: "「春ごろに考えたい」＝転職時期は未定",
     waitUntil: "2027-02-15",
     messages: [
-      app("m4-1", "2026-12-07T21:50", "今すぐではなく、春ごろに考えたいと思っています。"),
-      sys("m4-2", "2026-12-07T21:52", "（保留のご案内）", "T04"),
+      app("m4-1", "2026-12-07T21:50", "今すぐではなく、春ごろに考えたいと思っています。", "sms"),
+      sys("m4-2", "2026-12-07T21:52", "（保留のご案内）", "T04", "sms"),
     ],
   },
   {
@@ -282,15 +295,16 @@ export const SEED_APPLICANTS: Applicant[] = [
       { date: "2026-12-14", hour: 19 },
     ],
     followStep: 0,
+    contact: { email: "s.watanabe@example.jp", rdsId: "RDS-0505" },
     messages: [
-      app("m5-0", "2026-12-10T11:05", "スカウトありがとうございます。少し興味があります。"),
-      sys("m5-01", "2026-12-10T11:07", "（候補日時の提示）", "T01"),
-      app("m5-1", "2026-12-10T13:58", "面談はオンラインですか？服装は自由でしょうか。"),
+      app("m5-0", "2026-12-10T11:05", "スカウトありがとうございます。少し興味があります。", "rds"),
+      sys("m5-01", "2026-12-10T11:15", "（候補日時の提示）", "T01"),
+      app("m5-1", "2026-12-10T13:58", "面談はオンラインですか？服装は自由でしょうか。", "rds"),
       {
         id: "m5-2",
         at: "2026-12-10T14:00",
         from: "system",
-        channel: "media",
+        channel: "rds",
         text: "渡辺 さくら様\nご質問ありがとうございます。\n面談はオンライン（Google Meet）またはお電話で行います。カメラはオフでも問題ございません。\n服装は自由です。普段着のままでご参加ください。\nよろしければ、先にお送りした候補日時から番号をお選びください。\n\nサンプル人材紹介 キャリア相談窓口",
         template: "Q",
         state: "pending",
@@ -322,7 +336,7 @@ export const SEED_APPLICANTS: Applicant[] = [
     confidence: 0.97,
     reason: "「今回は見送ります」＝辞退",
     stopped: true,
-    messages: [app("m7-1", "2026-12-09T09:12", "今回は見送ります。今後の連絡も不要です。"), sys("m7-2", "2026-12-09T09:14", "（辞退へのお礼）", "T05")],
+    messages: [app("m7-1", "2026-12-09T09:12", "今回は見送ります。今後の連絡も不要です。", "sms"), sys("m7-2", "2026-12-09T09:14", "（辞退へのお礼）", "T05", "sms")],
   },
   {
     id: "a8",
@@ -368,7 +382,7 @@ export const SEED_APPLICANTS: Applicant[] = [
     confidence: 0.93,
     reason: "「何度も連絡が来て迷惑」＝苦情",
     stopped: true,
-    messages: [app("m10-1", "2026-12-10T11:30", "何度も連絡が来て正直迷惑です。")],
+    messages: [app("m10-1", "2026-12-10T11:30", "何度も連絡が来て正直迷惑です。", "sms")],
   },
   {
     id: "a11",
@@ -386,8 +400,9 @@ export const SEED_APPLICANTS: Applicant[] = [
       { date: "2026-12-14", hour: 13 },
     ],
     followStep: 0,
-    followNext: "2026-12-11T09:04",
-    messages: [app("m11-1", "2026-12-10T09:02", "求人について詳しく聞きたいです。"), sys("m11-2", "2026-12-10T09:04", "（候補日時の提示）", "T01")],
+    followNext: "2026-12-11T09:12",
+    contact: { email: "y.sato@example.jp", phone: "090-0000-1111", rdsId: "RDS-1111" },
+    messages: [app("m11-1", "2026-12-10T09:02", "求人について詳しく聞きたいです。", "rds"), sys("m11-2", "2026-12-10T09:12", "（候補日時の提示）", "T01")],
   },
   {
     id: "a12",
@@ -399,7 +414,7 @@ export const SEED_APPLICANTS: Applicant[] = [
     category: "unknown",
     confidence: 0.45,
     reason: "意向を読み取れない短い返信。確信度が基準未満",
-    messages: [app("m12-1", "2026-12-10T12:44", "よろしくです")],
+    messages: [app("m12-1", "2026-12-10T12:44", "よろしくです", "rds")],
   },
 ];
 

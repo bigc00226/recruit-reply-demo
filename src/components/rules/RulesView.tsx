@@ -131,7 +131,7 @@ export function RulesView() {
               時〜翌
               <HourSelect value={st.smsQuietEnd} onChange={(v) => set({ smsQuietEnd: v })} />
               時
-              <p className="w-full text-[12px] text-slate-500">この時間に送るはずのSMSは、時間帯が明けた時刻に送信予約します。</p>
+              <p className="w-full text-[12px] text-slate-500">この時間にこちらから送るSMS（追客・リマインド）は、時間帯が明けた時刻に送信予約します。求職者から届いたSMSへのその場の返信だけは、夜間でもすぐに送ります。</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex w-40 items-center gap-2 font-semibold text-ink">
@@ -171,7 +171,7 @@ export function RulesView() {
                 <span className="text-slate-500">時間後</span>
               </div>
             ))}
-            <p className="pt-1 text-[12px] text-slate-500">送る直前に、返信・辞退・予約・苦情のどれかがメッセージ・メール・SMSのいずれかで届いていないかを確認し、届いていれば止めます。</p>
+            <p className="pt-1 text-[12px] text-slate-500">送る直前に、返信・辞退・予約・苦情のどれかがRDS・メール・SMSのいずれかで届いていないかを確認し、届いていれば止めます。追客は最後に連絡した経路だけで送ります。</p>
             <div className="flex items-center gap-2 pt-2">
               <span className="font-semibold text-ink">1人に1日に送る上限</span>
               <input
@@ -211,7 +211,9 @@ export function RulesView() {
             {[
               "自動で送る文面は、承認済みの定型文に日時やURLを差し込むだけ（AIがその場で作文しない）",
               "送信の直前に、停止希望・辞退・苦情・予約済みの記録をもう一度確認",
-              "同じ内容の二重送信を防止。1人あたりの1日の送信数にも上限",
+              "同じ内容の二重送信を防止。同じ内容をほかの経路で重ねて送らず、1人あたりの1日の送信数にも上限",
+              "どの経路で返信・辞退・停止希望があっても、すべての経路の追客を止める",
+              "RDSは利用約款に沿って、取り込みと送信を担当者の操作で行う（自動ツールは使わない）",
               "予約の確定直前に空き枠を再確認し、二重予約を防止",
               "送信に失敗したら自動で再送せず、担当者に通知",
               "AIの応答がない・おかしいときは、自動送信を止めて担当者に回す",
