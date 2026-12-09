@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     default: "応募者対応・面談設定 自動化システム｜デモ版",
     template: "%s｜応募者対応・面談設定 自動化 デモ版",
   },
-  description: "求職者の返信をAIが仕分け、候補日時の提示から面談予約・追客・リマインド・KPI集計までを自動化するシステムの動作サンプルです（データはすべて架空です）。",
+  description: "RDS・メール・SMSの求職者対応をひとつにまとめ、予約ページでの面談予約・確定の連絡・前日のご案内・返信の仕分け・KPI集計までを自動化するシステムの動作サンプルです（データはすべて架空です）。",
   robots: { index: false, follow: false },
 };
 

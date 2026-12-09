@@ -34,7 +34,7 @@ export function maskPersonal(text: string, name: string): { masked: string; hits
 /* ---------------- 分類 ---------------- */
 
 const STOP = /(辞退|見送|結構です|不要です|連絡(は|も)?不要|配信停止|停止して|連絡しないで|もう連絡|興味(が|は)?(あり|ござい)ません|やめておきます|お断り)/;
-const COMPLAINT = /(しつこ|迷惑|不快|苦情|何度も|勝手に|どこで(知|入手)|訴え|ふざけ|うるさ)/;
+const COMPLAINT = /(しつこ|迷惑|不快|苦情|何度も|勝手に|どこで.{0,10}(知|入手)|訴え|ふざけ|うるさ)/;
 const CONSULT = /(個別に相談|相談したいこと|事情があり)/;
 const SENSITIVE = /(持病|病気|病院|通院|障害|障がい|体調|うつ|メンタル|妊娠|出産|手術|療養|服薬|治療)/;
 const QUESTION = /(？|\?|ですか|でしょうか|教えて|知りたい|いくら)/;
@@ -270,39 +270,6 @@ export function parseWhen(text: string, now: string): When {
   if (exactHour !== null && days.length === 1) return { kind: "exact", slot: { date: days[0], hour: exactHour }, text: label };
   if (exactHour !== null) return { kind: "range", days, from: exactHour, to: exactHour + 1, text: label };
   return { kind: "range", days, from, to, text: label };
-}
-
-/* ---------------- 転職時期（時期待ちリスト） ---------------- */
-
-export function parseWaitPeriod(text: string, now: string): { notify: string; label: string } {
-  const y = Number(now.slice(0, 4));
-  const m = Number(now.slice(5, 7));
-  const month = (target: number) => {
-    const yy = target <= m ? y + 1 : y;
-    return { yy, mm: target };
-  };
-  let t: { yy: number; mm: number } | null = null;
-  if (/春/.test(text)) t = month(3);
-  else if (/夏/.test(text)) t = month(6);
-  else if (/秋/.test(text)) t = month(9);
-  else if (/年明け|来年/.test(text)) t = { yy: y + 1, mm: 1 };
-  else if (/半年/.test(text)) t = { yy: m + 6 > 12 ? y + 1 : y, mm: ((m + 6 - 1) % 12) + 1 };
-  else {
-    const km = text.match(/(\d{1,2})\s*(か月|ヶ月|カ月)/);
-    const mo = text.match(/(\d{1,2})月/);
-    if (km) {
-      const add = Number(km[1]);
-      t = { yy: y + Math.floor((m - 1 + add) / 12), mm: ((m - 1 + add) % 12) + 1 };
-    } else if (mo) t = month(Number(mo[1]));
-  }
-  if (!t) {
-    const add = 3;
-    t = { yy: y + Math.floor((m - 1 + add) / 12), mm: ((m - 1 + add) % 12) + 1 };
-  }
-  // その月の2週間ほど前に担当者へお知らせする
-  const first = `${t.yy}-${String(t.mm).padStart(2, "0")}-01`;
-  const notify = addDays(first, -14);
-  return { notify, label: `${t.yy}年${t.mm}月ごろ` };
 }
 
 /* ---------------- 質問への回答案 ---------------- */

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
-import { Mail, MessageSquareText, Smartphone } from "lucide-react";
+import { CalendarCheck, Mail, MessageSquareText, Smartphone } from "lucide-react";
 import { CATEGORY } from "@/lib/data";
 import type { ApplicantStatus, Category, Channel } from "@/lib/types";
 
@@ -142,13 +142,14 @@ const CAT_DOT: Record<string, string> = {
 };
 
 export const STATUS: Record<ApplicantStatus, { label: string; tone: Tone }> = {
-  new: { label: "未対応", tone: "slate" },
+  rds: { label: "RDSの新着（担当者の確認待ち）", tone: "amber" },
+  invited: { label: "予約ページを案内済み", tone: "sky" },
   proposed: { label: "候補を提示済み", tone: "sky" },
   booked: { label: "面談予約済み", tone: "emerald" },
   done: { label: "面談実施", tone: "brand" },
   hired: { label: "決定", tone: "brand" },
-  waiting: { label: "時期待ち", tone: "slate" },
-  stopped: { label: "追客停止", tone: "violet" },
+  waiting: { label: "保留（時期未定）", tone: "slate" },
+  stopped: { label: "送信停止", tone: "violet" },
   review: { label: "担当者の確認待ち", tone: "amber" },
   approval: { label: "送信の承認待ち", tone: "amber" },
 };
@@ -162,6 +163,7 @@ export const CHANNEL: Record<Channel, { label: string; icon: typeof Mail }> = {
   rds: { label: "RDS", icon: MessageSquareText },
   mail: { label: "メール", icon: Mail },
   sms: { label: "SMS", icon: Smartphone },
+  web: { label: "予約ページ", icon: CalendarCheck },
 };
 
 export function ChannelTag({ channel }: { channel: Channel }) {

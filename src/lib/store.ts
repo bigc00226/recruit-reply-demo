@@ -4,8 +4,8 @@ import { useSyncExternalStore } from "react";
 import { DEFAULT_CLOCK, DEFAULT_SETTINGS, INITIAL_SEQ, SEED_APPLICANTS, SEED_BOOKINGS } from "./data";
 import type { DemoState } from "./types";
 
-const STORAGE_KEY = "recruit-reply-demo:v2";
-const VERSION = 2;
+const STORAGE_KEY = "recruit-reply-demo:v3";
+const VERSION = 3;
 
 export const INITIAL_STATE: DemoState = {
   version: VERSION,
@@ -14,12 +14,15 @@ export const INITIAL_STATE: DemoState = {
   bookings: SEED_BOOKINGS,
   extraBusy: [],
   log: [
-    { id: "l1", at: "2026-12-10T09:12", kind: "send", applicantId: "a11", text: "佐藤 優花さん：担当者が取り込んだRDSの返信に、メールで候補日時を3つ提示（T01）" },
-    { id: "l2", at: "2026-12-10T10:18", kind: "human", applicantId: "a3", text: "高橋 結衣さん：健康に関する記載ありのため自動送信を止めて担当者に通知" },
-    { id: "l3", at: "2026-12-10T11:30", kind: "human", applicantId: "a10", text: "吉田 陸さん：苦情・個別相談のため自動送信を止めて担当者に通知" },
-    { id: "l4", at: "2026-12-10T12:44", kind: "human", applicantId: "a12", text: "松本 蓮さん：判断不能のため自動送信を止めて担当者に通知" },
-    { id: "l5", at: "2026-12-10T14:00", kind: "approve", applicantId: "a5", text: "渡辺 さくらさん：質問への回答案を作成（承認待ち）" },
-    { id: "l0", at: "2026-12-08T17:15", kind: "error", applicantId: "a2", text: "鈴木 翔太さん：SMSが番号に届かなかったため、メールで送り直し。電話番号の確認を担当者に依頼" },
+    { id: "l1", at: "2026-12-09T20:31", kind: "book", applicantId: "a13", text: "井上 七海さん：予約ページから12月10日(木) 17:00で予約（担当 中村・担当者の操作なし）" },
+    { id: "l2", at: "2026-12-09T22:31", kind: "book", applicantId: "a1", text: "田中 美咲さん：予約ページから12月11日(金) 18:00で予約（担当 山本・担当者の操作なし）" },
+    { id: "l3", at: "2026-12-09T23:47", kind: "book", applicantId: "a9", text: "加藤 真由さん：深夜に予約ページから12月12日(土) 19:00で予約（担当 佐々木・担当者の操作なし）" },
+    { id: "l4", at: "2026-12-09T23:48", kind: "error", applicantId: "a9", text: "加藤 真由さん：予約確定のSMSが番号に届かなかったため、メールで送り直し。電話番号の確認を担当者に依頼" },
+    { id: "l5", at: "2026-12-10T10:18", kind: "human", applicantId: "a3", text: "高橋 結衣さん：健康に関する記載ありのため自動送信を止めて担当者に通知" },
+    { id: "l6", at: "2026-12-10T11:30", kind: "human", applicantId: "a10", text: "吉田 陸さん：苦情・個別相談のため自動送信を止めて担当者に通知" },
+    { id: "l7", at: "2026-12-10T12:44", kind: "human", applicantId: "a12", text: "松本 蓮さん：判断不能のため自動送信を止めて担当者に通知" },
+    { id: "l8", at: "2026-12-10T14:00", kind: "approve", applicantId: "a5", text: "渡辺 さくらさん：質問への回答案を作成（承認待ち）" },
+    { id: "l9", at: "2026-12-10T14:05", kind: "notify", applicantId: "a11", text: "佐藤 優花さん：RDSの新着通知を受信 → 担当者のスマホ（SMS）に通知し、予約ページの定型文を用意" },
   ],
   corrections: [],
   settings: DEFAULT_SETTINGS,

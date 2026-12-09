@@ -35,7 +35,7 @@ export function CalendarView() {
       <PageHeader
         eyebrow="日程調整"
         title="面談カレンダー"
-        description="担当者3名の予定から、面談できる空き枠を自動で探します。候補を出すときと予約を確定する直前の2回、空きを確認するため、二重予約は起きません。本番では、お使いのカレンダー（Google カレンダーなど）とつなぎます。"
+        description="担当者3名の予定から、面談できる空き枠を自動で探します。候補を出すときと予約を確定する直前の2回、空きを確認するため、二重予約は起きません。本番では、お使いのGoogleカレンダーとつなぎ、担当者がふだん入れている予定をそのまま空き枠の判定に使います。"
         actions={
           <div className="flex items-center gap-1.5">
             <Button size="sm" onClick={() => setWeek((w) => Math.max(0, w - 1))} disabled={week === 0} aria-label="前の週">

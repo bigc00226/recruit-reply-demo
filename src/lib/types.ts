@@ -1,11 +1,17 @@
-/** 返信の6分類（ご提示資料「04｜返信の仕分け」と同じ） */
+/** 返信の6分類（ご提示資料「04｜返信の仕分け」と同じ）。AIが読むのはメール・SMSで届いた返信 */
 export type Category = "interview" | "question" | "undecided" | "decline" | "complaint" | "unknown";
 
 /** 分類ごとの扱い：自動送信／担当者が承認してから送信／担当者に回す（自動送信しない） */
 export type RuleAction = "auto" | "approve" | "human";
 
-/** 連絡の経路：RDS（リクルートダイレクトスカウトのメッセージ）・メール・SMS */
-export type Channel = "rds" | "mail" | "sms";
+/**
+ * 連絡の経路：RDS（リクルートダイレクトスカウトのメッセージ）・メール・SMS・予約ページ。
+ * RDSは本文を自動で取り込まず、新着通知メールだけを受け取る。
+ */
+export type Channel = "rds" | "mail" | "sms" | "web";
+
+/** 求職者が予約ページで選ぶ、ご希望の連絡方法 */
+export type ContactChannel = "mail" | "sms";
 
 export type StaffId = "yamamoto" | "sasaki" | "nakamura";
 
@@ -29,25 +35,30 @@ export type Message = {
   channel: Channel;
   text: string;
   template?: string; // 使った定型文の番号
-  state?: "sent" | "pending" | "scheduled" | "held"; // 送信済み／承認待ち／送信予約／送信保留
+  state?: "sent" | "pending" | "scheduled" | "held"; // 送信済み／承認待ち（RDSは担当者の送信待ち）／送信予約／送信保留
   scheduledFor?: string;
+  /** RDSの中にあるメッセージ（システムには新着通知だけが届き、本文は担当者がRDSで確認する） */
+  inRds?: boolean;
+  /** RDSの新着を担当者が確認するまで、一時的に保留している送信 */
+  heldBy?: "rds";
 };
 
 export type ApplicantStatus =
-  | "new" // 未対応
-  | "proposed" // 候補日時を提示済み（返信待ち）
+  | "rds" // RDSの新着あり：担当者の確認・定型文の送信待ち
+  | "invited" // 予約ページを案内済み（求職者の予約待ち。追客はしない）
+  | "proposed" // メール・SMSで候補日時を提示済み（返信待ち）
   | "booked" // 面談予約済み
   | "done" // 面談実施
   | "hired" // 決定
-  | "waiting" // 時期待ち（転職時期未定）
-  | "stopped" // 追客停止（辞退・停止希望）
+  | "waiting" // 保留（転職時期が未定）
+  | "stopped" // 送信停止（辞退・停止希望）
   | "review" // 担当者の確認待ち
   | "approval"; // 送信前の承認待ち
 
 export type Applicant = {
   id: string;
   name: string;
-  media: "A" | "B";
+  media: "A" | "B"; // A = RDS、B = 自社LP（媒体を追加した場合の例）
   job: string;
   receivedAt: string;
   status: ApplicantStatus;
@@ -58,17 +69,20 @@ export type Applicant = {
   candidates?: Slot[];
   bookingId?: string;
   staff?: StaffId;
+  /** RDSでスカウトを送った担当者（初回面談はこの担当者が原則） */
+  scoutBy?: StaffId;
   stopped?: boolean; // 自動対応を止めている
-  followStep?: number; // 何回目の追客まで進んだか（0 = 初回のみ）
-  followNext?: string; // 次の追客の予定時刻
-  waitUntil?: string; // 時期待ちリスト：担当者に知らせる時期
-  /** 同一人物の特定に使う連絡先（どの経路から返信が来ても、この1人の履歴にまとめる） */
+  /** 同一人物の特定に使う連絡先（どの経路から連絡が来ても、この1人の履歴にまとめる） */
   contact?: { email?: string; phone?: string; rdsId?: string };
+  /** 予約ページで選んだ、ご希望の連絡方法 */
+  prefer?: ContactChannel;
+  /** RDSの新着を担当者が確認したあとに戻す状態 */
+  resumeStatus?: ApplicantStatus;
   messages: Message[];
   isTrial?: boolean; // 「返信を試す」で作った体験用の応募者
 };
 
-export type LogKind = "classify" | "send" | "book" | "hold" | "human" | "stop" | "followup" | "remind" | "correct" | "approve" | "error";
+export type LogKind = "classify" | "send" | "book" | "hold" | "human" | "stop" | "notify" | "page" | "remind" | "correct" | "approve" | "error";
 
 export type LogEntry = {
   id: string;
@@ -95,7 +109,10 @@ export type Settings = {
   mailQuiet: boolean;
   mailQuietStart: number;
   mailQuietEnd: number;
-  followHours: number[]; // 追客の間隔（初回からの経過時間）
+  remindHour: number; // 前日のご案内を送る時刻
+  remindChannel: "prefer" | ContactChannel; // 前日のご案内の経路（求職者の希望に合わせる／メール／SMS）
+  notifyTo: "phone" | "teams" | "mail"; // RDSの新着を知らせる先
+  scoutSenderFirst: boolean; // RDS経由の方の初回面談は、スカウトの送信者を優先して割り当てる
   assign: "least" | "order";
   dailyLimit: number; // 1人あたり1日に送る上限
 };

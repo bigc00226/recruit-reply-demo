@@ -1,7 +1,7 @@
 "use client";
 
-import { FlaskConical, Moon, RotateCcw, Rocket, ShieldCheck, TriangleAlert } from "lucide-react";
-import { CATEGORY, CATEGORY_ORDER, DEFAULT_SETTINGS, RULE_LABEL } from "@/lib/data";
+import { BellRing, FlaskConical, Moon, RotateCcw, Rocket, Settings2, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CATEGORY, CATEGORY_ORDER, DEFAULT_SETTINGS, NOTIFY_LABEL, RULE_LABEL } from "@/lib/data";
 import { update, useDemoState } from "@/lib/store";
 import type { Category, RuleAction, Settings } from "@/lib/types";
 import { Button, Card, CardHeader, Note, PageHeader, cx } from "@/components/ui";
@@ -16,7 +16,6 @@ const LOCKED: Partial<Record<Category, RuleAction[]>> = {
 };
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
-const FOLLOW_LABEL = ["日程のご確認", "新しい候補日時", "電話面談のご提案", "最終のご案内"];
 
 export function RulesView() {
   const { settings: st } = useDemoState();
@@ -25,8 +24,8 @@ export function RulesView() {
     <div>
       <PageHeader
         eyebrow="設定"
-        title="自動化のルール"
-        description="どの返信を自動で送り、どれを担当者に回すかを、ここで決めます。変更はすぐに「返信を試す」に反映されます。本番では、運用しながらこの設定を少しずつ広げていく想定です。"
+        title="設定"
+        description="どの返信を自動で送り、どれを担当者に回すか、いつ何を送るかを、ここで決めます。変更はすぐに「体験」に反映されます。本番でも、この画面の設定はお客様ご自身で変えられます（開発者への依頼は不要）。"
         actions={
           <Button size="sm" onClick={() => set(DEFAULT_SETTINGS)}>
             <RotateCcw className="size-3.5" />
@@ -131,48 +130,59 @@ export function RulesView() {
               時〜翌
               <HourSelect value={st.smsQuietEnd} onChange={(v) => set({ smsQuietEnd: v })} />
               時
-              <p className="w-full text-[12px] text-slate-500">この時間にこちらから送るSMS（追客・リマインド）は、時間帯が明けた時刻に送信予約します。求職者から届いたSMSへのその場の返信だけは、夜間でもすぐに送ります。</p>
+              <p className="w-full text-[12px] text-slate-500">この時間にこちらから送るSMS（前日のご案内）は、時間帯が明けた時刻に送ります。求職者の予約や返信へのその場の応答だけは、夜間でもすぐに送ります。</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex w-40 items-center gap-2 font-semibold text-ink">
                 <input type="checkbox" checked={st.mailQuiet} onChange={(e) => set({ mailQuiet: e.target.checked })} className="size-4 accent-brand-700" />
-                メッセージも控える
+                メールも控える
               </label>
               <HourSelect value={st.mailQuietStart} onChange={(v) => set({ mailQuietStart: v })} disabled={!st.mailQuiet} />
               時〜翌
               <HourSelect value={st.mailQuietEnd} onChange={(v) => set({ mailQuietEnd: v })} disabled={!st.mailQuiet} />
               時
-              <p className="w-full text-[12px] text-slate-500">初期設定ではオフです。深夜に返信してきた方には、すぐに候補日時を返すほうが予約につながりやすいためです。</p>
+              <p className="w-full text-[12px] text-slate-500">初期設定ではオフです。深夜に予約や返信をした方には、すぐに確定の連絡を返すほうが安心していただけるためです。</p>
             </div>
           </div>
         </Card>
 
         <Card>
-          <CardHeader title="未返信者への追客" sub="面談の意向がある方だけが対象です。間隔は自由に変えられます。" />
-          <div className="space-y-2.5 p-5 text-[13px]">
-            {st.followHours.map((h, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <span className="w-6 text-center text-[11px] font-bold text-slate-400">{i + 1}</span>
-                <span className="w-36 text-ink">{FOLLOW_LABEL[i]}</span>
-                <span className="text-slate-500">初回の連絡から</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={240}
-                  value={h}
-                  onChange={(e) => {
-                    const v = Math.max(1, Math.min(240, Number(e.target.value) || 1));
-                    const next = [...st.followHours];
-                    next[i] = v;
-                    set({ followHours: next });
-                  }}
-                  className="h-8 w-20 rounded-md border border-slate-300 px-2 text-right tnum"
-                />
-                <span className="text-slate-500">時間後</span>
+          <CardHeader icon={<BellRing className="size-4.5" />} title="RDSの新着の通知と、前日のご案内" sub="未返信・未予約の方への追客は行いません。こちらから送るのは前日のご案内の1回だけです。" />
+          <div className="space-y-4 p-5 text-[13px]">
+            <div>
+              <div className="mb-1.5 font-semibold text-ink">RDSの新着を知らせる先</div>
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+                {(["phone", "teams", "mail"] as Settings["notifyTo"][]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => set({ notifyTo: k })}
+                    className={cx("rounded-md px-2.5 py-1 text-[12px] font-semibold", st.notifyTo === k ? "bg-white text-brand-800 shadow-sm" : "text-slate-500 hover:text-ink")}
+                  >
+                    {NOTIFY_LABEL[k]}
+                  </button>
+                ))}
               </div>
-            ))}
-            <p className="pt-1 text-[12px] text-slate-500">送る直前に、返信・辞退・予約・苦情のどれかがRDS・メール・SMSのいずれかで届いていないかを確認し、届いていれば止めます。追客は最後に連絡した経路だけで送ります。</p>
-            <div className="flex items-center gap-2 pt-2">
+              <p className="mt-1.5 text-[12px] text-slate-500">通知を受けた担当者が、RDSで用意された定型文を1回送ります（約30秒）。RDSの画面をシステムが操作することはありません。</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-ink">前日のご案内</span>
+              面談の前日
+              <HourSelect value={st.remindHour} onChange={(v) => set({ remindHour: v })} />
+              時に
+              <select
+                value={st.remindChannel}
+                onChange={(e) => set({ remindChannel: e.target.value as Settings["remindChannel"] })}
+                className="h-8 rounded-md border border-slate-300 bg-white px-2"
+              >
+                <option value="prefer">求職者が選んだ連絡方法で</option>
+                <option value="mail">メールで</option>
+                <option value="sms">SMSで</option>
+              </select>
+              送る
+              <p className="w-full text-[12px] text-slate-500">当日のSMSリマインドは送りません。辞退・停止希望・苦情があった方や、RDSで新着があり担当者が確認中の方には送りません。</p>
+            </div>
+            <div className="flex items-center gap-2">
               <span className="font-semibold text-ink">1人に1日に送る上限</span>
               <input
                 type="number"
@@ -190,6 +200,14 @@ export function RulesView() {
         <Card>
           <CardHeader title="担当者の割り当て" />
           <div className="space-y-2 p-5 text-[13px]">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-brand-200 bg-brand-50/40 p-3">
+              <input type="checkbox" checked={st.scoutSenderFirst} onChange={(e) => set({ scoutSenderFirst: e.target.checked })} className="mt-0.5 size-4 accent-brand-700" />
+              <span>
+                <span className="block font-semibold text-ink">RDS経由の方は、スカウトを送った担当者が面談する</span>
+                <span className="block text-[12px] text-slate-500">RDSのルール（初回面談はスカウトの送信者が原則）に合わせ、予約ページにはその担当者の空き枠だけを出します。</span>
+              </span>
+            </label>
+            <div className="pt-1 text-[12px] font-semibold text-slate-500">それ以外（他媒体など）の割り当て方</div>
             {[
               { id: "least" as const, t: "担当件数が少ない人を優先", d: "負担が偏らないように割り当てます" },
               { id: "order" as const, t: "順番に割り当て", d: "山本 → 佐々木 → 中村 の順に回します" },
@@ -212,10 +230,11 @@ export function RulesView() {
               "自動で送る文面は、承認済みの定型文に日時やURLを差し込むだけ（AIがその場で作文しない）",
               "送信の直前に、停止希望・辞退・苦情・予約済みの記録をもう一度確認",
               "同じ内容の二重送信を防止。同じ内容をほかの経路で重ねて送らず、1人あたりの1日の送信数にも上限",
-              "どの経路で返信・辞退・停止希望があっても、すべての経路の追客を止める",
-              "RDSは利用約款に沿って、取り込みと送信を担当者の操作で行う（自動ツールは使わない）",
+              "どの経路で辞退・停止希望があっても、すべての経路の送信（前日のご案内を含む）を止める",
+              "RDSで新着があった方への自動送信は、担当者がRDSで内容を確認するまで保留する",
+              "RDSは利用約款に沿って、画面の自動操作や本文の取り込みは行わない（新着通知を合図に担当者へ知らせ、送信は担当者が行う）",
               "予約の確定直前に空き枠を再確認し、二重予約を防止",
-              "送信に失敗したら自動で再送せず、担当者に通知",
+              "送信に失敗したら、担当者にすぐ通知（SMSが届かない場合はメールで送り直す）",
               "AIの応答がない・おかしいときは、自動送信を止めて担当者に回す",
               "すべての送受信と判断理由を記録し、毎日バックアップ",
               "氏名・電話番号・メールアドレスは伏せてからAIに渡す",
@@ -230,8 +249,8 @@ export function RulesView() {
       </div>
 
       <div className="mt-4">
-        <Note>
-          担当者がいない夜間・休日でも、面談希望の方への候補日時の提示から予約の確定までを自動で行えます。人が判断すべき返信（苦情・個別相談・健康に関わる内容・根拠のない質問・判断できない返信）だけが「要確認」に残り、翌朝に担当者が対応します。
+        <Note icon={<Settings2 className="size-4" />}>
+          担当者の操作は、RDSの新着1件につき定型文を1回送るだけです（約30秒）。予約ページからの予約、確定の連絡、前日のご案内、メール・SMSで届いた返信への対応は、夜間・休日も自動で動きます。人が判断すべき返信（苦情・個別相談・健康に関わる内容・根拠のない質問・判断できない返信）だけが「要確認」に残ります。本番では、この画面の設定に加えて、定型文の文面・よくある質問の回答・面談枠・担当者の勤務時間も、お客様が管理画面で変えられます。
         </Note>
       </div>
     </div>

@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Clock,
   FastForward,
-  FileText,
   House,
   LayoutDashboard,
   MessageSquareText,
@@ -28,12 +27,11 @@ import { Portal } from "@/components/Portal";
 
 const NAV = [
   { href: "/", label: "はじめに", sub: "自動化の範囲と全体の流れ", icon: House },
-  { href: "/try", label: "返信を試す", sub: "求職者になって返信してみる", icon: MessageSquareText, hot: true },
-  { href: "/applicants", label: "応募者・対応履歴", sub: "一覧・個別履歴・承認", icon: Users },
-  { href: "/calendar", label: "面談カレンダー", sub: "空き枠・担当者の割り当て", icon: CalendarDays },
-  { href: "/dashboard", label: "管理画面・KPI", sub: "要対応・成果の集計", icon: LayoutDashboard },
-  { href: "/rules", label: "自動化のルール", sub: "夜間・休日の自動対応", icon: SlidersHorizontal },
-  { href: "/job-ads", label: "求人原稿の作成", sub: "追加開発の試作イメージ", icon: FileText, extra: true },
+  { href: "/try", label: "体験", sub: "RDSの返信から面談予約まで", icon: MessageSquareText, hot: true },
+  { href: "/applicants", label: "求職者・対応履歴", sub: "RDS・メール・SMSをひとつに", icon: Users },
+  { href: "/calendar", label: "面談カレンダー", sub: "Googleカレンダーと連動", icon: CalendarDays },
+  { href: "/dashboard", label: "管理画面・KPI", sub: "要対応・歩留まり・CPA", icon: LayoutDashboard },
+  { href: "/rules", label: "設定", sub: "お客様が自分で変えられる設定", icon: SlidersHorizontal },
 ] as const;
 
 function Logo() {
@@ -48,8 +46,8 @@ function Logo() {
 
 function useBadges(): Record<string, string | null> {
   const s = useDemoState();
-  const review = s.applicants.filter((a) => a.status === "review" || a.status === "approval").length;
-  return { "/applicants": review ? `要確認 ${review}` : null };
+  const review = s.applicants.filter((a) => a.status === "rds" || a.status === "review" || a.status === "approval").length;
+  return { "/applicants": review ? `対応 ${review}` : null };
 }
 
 function ClockControl({ onEvents }: { onEvents: (e: string[], label: string) => void }) {
@@ -120,7 +118,7 @@ function ClockControl({ onEvents }: { onEvents: (e: string[], label: string) => 
             </button>
           ))}
           <div className="my-1.5 border-t border-slate-100" />
-          <div className="px-2 pb-1.5 pt-1 text-[11px] font-semibold text-slate-500">時間を進める（追客・リマインドが動きます）</div>
+          <div className="px-2 pb-1.5 pt-1 text-[11px] font-semibold text-slate-500">時間を進める（前日のご案内が送られます）</div>
           <div className="flex gap-1.5 px-2 pb-1.5">
             {[3, 24, 72].map((n) => (
               <Button key={n} size="sm" onClick={() => go(addHours(getState().clock, n), `${n}時間進めました`)}>
@@ -193,9 +191,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               const badge = hydrated ? badges[n.href] : null;
               return (
                 <div key={n.href}>
-                  {"extra" in n && (
-                    <div className="mx-2 mb-1.5 mt-3 border-t border-slate-100 pt-3 text-[10px] font-bold tracking-wider text-slate-400">追加開発のご相談</div>
-                  )}
                   <Link
                     href={n.href}
                     className={cx("group flex items-center gap-3 rounded-lg px-2.5 py-2 transition-colors", active ? "bg-brand-50 text-brand-900" : "text-slate-600 hover:bg-slate-50 hover:text-ink")}
@@ -218,7 +213,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
           <div className="m-3 rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500">
             このデモはブラウザの中だけで動きます。AIの判定は簡易ルールで再現しており、入力した文章が外部に送られることはありません。本番では
-            <b className="font-semibold text-slate-700">生成AI・カレンダー・メール／SMS配信</b>と連携します。
+            <b className="font-semibold text-slate-700">Microsoft 365のメール・Googleカレンダー・今の業務用携帯の番号でのSMS・生成AI</b>と連携します。RDSの画面は自動操作しません。
           </div>
         </aside>
 
@@ -264,7 +259,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <X className="size-5" />
                 </button>
               </div>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">試した返信・予約・承認・設定の変更をすべて消して、最初の状態に戻します。</p>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">試した返信・予約・送信・設定の変更をすべて消して、最初の状態に戻します。</p>
               <div className="mt-5 flex justify-end gap-2">
                 <Button onClick={() => setConfirmReset(false)}>キャンセル</Button>
                 <Button

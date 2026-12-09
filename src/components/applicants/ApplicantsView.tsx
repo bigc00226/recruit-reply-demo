@@ -1,19 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Ban, CircleCheck, Pencil, Play, Search, ShieldAlert, X } from "lucide-react";
+import { Ban, CircleCheck, OctagonX, Pencil, Play, RefreshCw, Search, ShieldAlert, X } from "lucide-react";
 import { CATEGORY, CATEGORY_ORDER, CHANNEL_LABEL, STAFF, TEMPLATE_NAMES } from "@/lib/data";
-import { correctCategory, markResolved, toggleStop } from "@/lib/engine";
+import { activeBooking, correctCategory, markResolved, pendingRds, resolveRdsCheck, toggleStop } from "@/lib/engine";
 import { commit, getState, useDemoState } from "@/lib/store";
-import { addHours, dateTimeLabel, shortDateTime, slotLabel } from "@/lib/time";
+import { dateTimeLabel, shortDateTime, slotLabel } from "@/lib/time";
 import type { Applicant, ApplicantStatus, Category, Channel, DemoState } from "@/lib/types";
 import { setHash, useHash } from "@/lib/useHash";
 import { MessageList } from "@/components/messages/MessageList";
 import { Button, Card, CategoryBadge, Note, PageHeader, Pill, StatusPill, cx } from "@/components/ui";
 
-/** やり取りのあった経路（RDS・メール・SMS）。どの経路のやり取りも同じ方の履歴にまとまっている */
+/** やり取りのあった経路（RDS・予約ページ・メール・SMS）。どの経路のやり取りも同じ方の履歴にまとまっている */
 function channelsOf(a: Applicant): string {
-  return (["rds", "mail", "sms"] as Channel[])
+  return (["rds", "web", "mail", "sms"] as Channel[])
     .filter((c) => a.messages.some((m) => m.channel === c && m.state !== "held" && m.state !== "scheduled"))
     .map((c) => CHANNEL_LABEL[c])
     .join("・");
@@ -21,22 +21,24 @@ function channelsOf(a: Applicant): string {
 
 const TABS: { id: string; label: string; match: (a: Applicant) => boolean }[] = [
   { id: "all", label: "すべて", match: () => true },
-  { id: "attention", label: "要確認・承認待ち", match: (a) => a.status === "review" || a.status === "approval" },
-  { id: "proposed", label: "返信待ち・追客中", match: (a) => a.status === "proposed" },
+  { id: "attention", label: "担当者の対応待ち", match: (a) => a.status === "rds" || a.status === "review" || a.status === "approval" },
+  { id: "invited", label: "予約待ち", match: (a) => a.status === "invited" || a.status === "proposed" },
   { id: "booked", label: "面談予約済み", match: (a) => a.status === "booked" },
-  { id: "waiting", label: "時期待ち", match: (a) => a.status === "waiting" },
+  { id: "waiting", label: "保留（時期未定）", match: (a) => a.status === "waiting" },
   { id: "closed", label: "実施・決定・停止", match: (a) => ["done", "hired", "stopped"].includes(a.status) },
 ];
 
 export function nextAction(s: DemoState, a: Applicant): string {
   const b = a.bookingId ? s.bookings.find((x) => x.id === a.bookingId) : undefined;
+  const p = pendingRds(a);
   const map: Record<ApplicantStatus, () => string> = {
-    new: () => "初回連絡",
+    rds: () => (p ? `RDSで「${TEMPLATE_NAMES[p.template ?? ""] ?? "定型文"}」を送る（約30秒）` : "RDSで届いた返信を確認して選ぶ"),
+    invited: () => "求職者の予約待ち（追客はしない）",
     review: () => "担当者が内容を確認",
     approval: () => "送信内容の承認",
-    proposed: () => (a.stopped ? "自動対応を停止中" : a.followNext ? `返信がなければ ${shortDateTime(a.followNext)} に追客` : "返信待ち"),
+    proposed: () => (a.stopped ? "自動対応を停止中" : "返信待ち（追客はしない）"),
     booked: () => (b ? `面談 ${slotLabel(b.slot)}` : "面談"),
-    waiting: () => (a.waitUntil ? `${a.waitUntil.slice(0, 4)}/${Number(a.waitUntil.slice(5, 7))}/${Number(a.waitUntil.slice(8, 10))} に担当者へお知らせ` : "時期待ち"),
+    waiting: () => "こちらからは連絡しない",
     done: () => "選考の結果を登録",
     hired: () => "—",
     stopped: () => "送信しない",
@@ -68,8 +70,8 @@ export function ApplicantsView() {
     <div>
       <PageHeader
         eyebrow="管理画面"
-        title="応募者・対応履歴"
-        description="すべての応募者の分類・状態・次のアクションを一覧できます。行を開くと、やり取りの全履歴とAIの判断理由が見られ、分類の修正・自動対応の停止・送信の承認をその場で行えます。"
+        title="求職者・対応履歴"
+        description="RDS・予約ページ・メール・SMSのやり取りを、求職者ごとにひとつの履歴で一覧できます。行を開くと、全履歴とAIの判断理由が見られ、RDSの新着への対応・分類の修正・自動対応の停止・送信の承認をその場で行えます。"
       />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -165,7 +167,10 @@ export function ApplicantsView() {
 function Detail({ a, s }: { a: Applicant; s: DemoState }) {
   const [editing, setEditing] = useState(false);
   const b = a.bookingId ? s.bookings.find((x) => x.id === a.bookingId) : undefined;
-  const first = a.messages.find((m) => m.template === "T01")?.at;
+  const planned = a.messages
+    .filter((m) => m.state === "scheduled" || m.state === "held")
+    .sort((x, y) => (x.scheduledFor ?? x.at).localeCompare(y.scheduledFor ?? y.at));
+  const rdsCheck = a.status === "rds" && !pendingRds(a);
   const corrections = s.corrections.filter((c) => c.applicantId === a.id);
 
   return (
@@ -177,7 +182,10 @@ function Detail({ a, s }: { a: Applicant; s: DemoState }) {
             <StatusPill status={a.status} />
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            {a.job}｜返信 {dateTimeLabel(a.receivedAt)}
+            {a.job}｜最初の返信 {dateTimeLabel(a.receivedAt)}
+            {a.contact?.rdsId && `｜RDS会員ID ${a.contact.rdsId}`}
+            {a.scoutBy && `｜スカウト送信 ${STAFF[a.scoutBy].name}`}
+            {a.prefer && `｜ご希望の連絡方法 ${CHANNEL_LABEL[a.prefer]}`}
           </p>
           <p className="mt-0.5 text-xs text-slate-500">やり取りの経路：{channelsOf(a)}（同じ方として、ひとつの履歴にまとめています）</p>
         </div>
@@ -234,6 +242,27 @@ function Detail({ a, s }: { a: Applicant; s: DemoState }) {
           ))}
         </div>
 
+        {rdsCheck && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3.5">
+            <div className="text-[12px] font-bold text-amber-900">RDSに新しい返信があります。RDSで内容を読んで、対応を選んでください</div>
+            <p className="mt-1 text-[11.5px] text-slate-600">選ぶまでの間、この方への自動送信は保留しています。</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => commit(resolveRdsCheck(getState(), a.id, "continue").state)}>
+                <CircleCheck className="size-3.5 text-emerald-600" />
+                予定どおり進める
+              </Button>
+              <Button size="sm" onClick={() => commit(resolveRdsCheck(getState(), a.id, "reschedule").state)}>
+                <RefreshCw className="size-3.5 text-brand-600" />
+                日程を変える
+              </Button>
+              <Button size="sm" onClick={() => commit(resolveRdsCheck(getState(), a.id, "stop").state)}>
+                <OctagonX className="size-3.5 text-violet-600" />
+                辞退・停止
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* 操作 */}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant={a.stopped ? "primary" : "secondary"} onClick={() => commit(toggleStop(getState(), a.id))}>
@@ -259,28 +288,26 @@ function Detail({ a, s }: { a: Applicant; s: DemoState }) {
           </Note>
         )}
 
-        {/* 追客の予定 */}
-        {first && (a.status === "proposed" || (a.followStep ?? 0) > 0) && (
-          <div>
-            <div className="mb-1.5 text-[12px] font-bold text-slate-500">未返信のときの追客（返信・辞退・予約・苦情で自動停止）</div>
+        {/* 予定している送信（追客はしない。前日のご案内だけ） */}
+        <div>
+          <div className="mb-1.5 text-[12px] font-bold text-slate-500">予定している送信</div>
+          {planned.length ? (
             <ol className="space-y-1">
-              {s.settings.followHours.map((h, i) => {
-                const at = addHours(first, h);
-                const done = (a.followStep ?? 0) > i;
-                const next = !done && a.status === "proposed" && !a.stopped && (a.followStep ?? 0) === i;
-                const name = TEMPLATE_NAMES[["T08", "T09", "T10", "T11"][i]];
-                return (
-                  <li key={i} className="flex items-center gap-2 text-[12px]">
-                    <span className={cx("size-2 rounded-full", done ? "bg-brand-600" : next ? "bg-sky-500 animate-soft-pulse" : "bg-slate-300")} />
-                    <span className="w-24 tnum text-slate-500">{shortDateTime(at)}</span>
-                    <span className={cx(done ? "text-slate-700" : next ? "font-semibold text-ink" : "text-slate-400")}>{name}</span>
-                    <span className="ml-auto text-[11px] text-slate-400">{done ? "送信済み" : next ? "次の予定" : a.status !== "proposed" || a.stopped ? "送らない" : "予定"}</span>
-                  </li>
-                );
-              })}
+              {planned.map((m) => (
+                <li key={m.id} className="flex items-center gap-2 text-[12px]">
+                  <span className={cx("size-2 rounded-full", m.state === "scheduled" ? "bg-sky-500" : m.heldBy ? "bg-amber-500" : "bg-rose-400")} />
+                  <span className="w-24 tnum text-slate-500">{shortDateTime(m.scheduledFor ?? m.at)}</span>
+                  <span className="text-slate-700">{TEMPLATE_NAMES[m.template ?? ""] ?? "メッセージ"}</span>
+                  <span className="ml-auto text-[11px] text-slate-400">
+                    {m.state === "scheduled" ? `${CHANNEL_LABEL[m.channel]}で送信予定` : m.heldBy ? "担当者の確認まで保留" : "送らない（停止条件）"}
+                  </span>
+                </li>
+              ))}
             </ol>
-          </div>
-        )}
+          ) : (
+            <p className="text-[12px] text-slate-400">{activeBooking(s, a.id) ? "なし" : "なし（未返信・未予約の方への追客は行いません）"}</p>
+          )}
+        </div>
 
         <div>
           <div className="mb-2 text-[12px] font-bold text-slate-500">やり取りの履歴</div>
